@@ -3,7 +3,17 @@
   "displayName": "SlideSmith",
   "version": "0.1.0",
   "description": "Charts in PowerPoint decks made with SlideSmith: Claude asks the SlideSmith connector for the charts and places them as pictures that open in the SlideSmith editor.",
-  "author": { "name": "SlideSmith", "url": "https://useslidesmith.com" },
+  "author": {
+    "name": "SlideSmith",
+    "url": "https://useslidesmith.com"
+  },
   "homepage": "https://useslidesmith.com",
-  "keywords": ["charts", "powerpoint", "slides", "presentations"]
+  "keywords": [
+    "charts",
+    "powerpoint",
+    "slides",
+    "presentations"
+  ],
+  "privacyPolicyUrl": "https://useslidesmith.com/legal/privacy",
+  "icon": ".claude-plugin/icon.png"
 }
