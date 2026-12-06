@@ -2,7 +2,7 @@
 
 A Claude plugin that puts SlideSmith charts in PowerPoint decks. Claude asks the SlideSmith connector for the charts, the SlideSmith server draws them, and a small script in the skill writes the pictures into the .pptx file. Each chart is a finished picture that anybody can see, and it opens in the SlideSmith editor to be edited.
 
-This first version covers PowerPoint files. Google Slides is a later step.
+It covers PowerPoint files, through a script that writes the charts into the file, and Google Slides decks, through a Google Slides connector (`skills/slidesmith-charts/reference/google-slides.md`; not yet tried against a real deck).
 
 ## What is in the repository
 

@@ -1,11 +1,11 @@
 ---
 name: slidesmith-charts
-description: Put charts on slides in a PowerPoint (.pptx) file with SlideSmith. Use any time a chart, graph or plot goes on a slide in a PowerPoint file and the SlideSmith connector (the create_charts tool) is available, whether the person asks for a chart, a deck with figures, or a chart to be added to an existing deck. The charts come out as finished pictures that open in the SlideSmith editor.
+description: Put charts on slides in a PowerPoint (.pptx) file or a Google Slides deck with SlideSmith. Use any time a chart, graph or plot goes on a slide in a PowerPoint file or a Google Slides deck and the SlideSmith connector (the create_charts tool) is available, whether the person asks for a chart, a deck with figures, or a chart to be added to an existing deck. The charts come out as finished pictures that open in the SlideSmith editor.
 ---
 
-This skill covers PowerPoint files for now. For a Google Slides deck, say so and do not use it.
+For a PowerPoint file, follow the steps below. For a Google Slides deck edited through a Google Slides connector, follow `reference/google-slides.md` instead: it needs no script. Choosing the type, the table and what makes a chart read well are the same for both.
 
-SlideSmith draws every chart on its server and this skill's script writes the pictures into the file. Never draw the chart yourself, never use a native chart or shapes for it, and never write alt text for these pictures by hand.
+SlideSmith draws every chart on its server and this skill's script writes the pictures into the file. Never draw the chart yourself, never use a native chart or shapes for it, and never write alt text for these pictures yourself: in a PowerPoint file the script writes it, and in Google Slides you copy the text the answer gives.
 
 ## Steps
 
