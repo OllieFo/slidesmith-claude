@@ -9,7 +9,7 @@ SlideSmith draws every chart on its server and this skill's script writes the pi
 
 ## Steps
 
-1. Build the deck as usual. Where each chart goes, leave an empty rectangle with no text and give it the name `slidesmith:` followed by a ref, for example `slidesmith:revenue`. A ref has 1 to 64 letters, digits, underscores or hyphens and is unique in the deck. Size the rectangle as the chart should be, text and legend included.
+1. Build the deck as usual. Where each chart goes, leave an empty rectangle with no text and give it the name `slidesmith:` followed by a ref, for example `slidesmith:revenue`. A ref has 1 to 64 letters, digits, underscores or hyphens and is unique in the deck. Size the rectangle as the chart should be: the whole chart, its labels and its legend are drawn inside it.
 2. List the boxes. Run this and keep the JSON it prints:
 
    `python3 ${CLAUDE_SKILL_DIR}/scripts/place_charts.py boxes DECK.pptx`
@@ -31,11 +31,22 @@ SlideSmith draws every chart on its server and this skill's script writes the pi
 | `waterfall` | A start, the steps that change it and the result. `roles` marks each category `start`, `total` or null. |
 | `mekko` | Two dimensions of share: column width is a size, the stack is the mix. `widths` gives the sizes, or `share: true`. |
 | `area` | A total over time and how its parts change. `share: true` for 100 %. |
-| `pie` | Parts of one whole with a handful of slices, also donuts. One value column, one row per slice. |
-| `scatter` | Two measures per item, or a third as bubble size. The header is `["", "X", "Y", "Group", "Size"]`. |
-| `boxdot` | The spread of values per group: box plots and dot plots. |
+| `pie` | Parts of one whole with a handful of slices. One value column, one row per slice. Ask for `labels` and `legend` (below): a pie has neither unless asked. |
+| `scatter` | Two measures per item, or a third as bubble size. The header is `["", X title, Y title, "Group", "Size"]`: its second and third cells are the axis titles, so write them as the titles should read. Each row is `[name, x, y, group, size or ""]`. |
+| `boxdot` | A few measures compared per category as dots: a dot plot, a range, a box. Each ROW is a measure (two years, or Low, Median and High), each column a category. Give the measures already computed: raw observations as rows would draw one dot each. `joins` links two measures into a range in every category, with `box: true` for a box. |
 
-Pick the type from the message the slide makes. Put the message in the slide title, not in the chart. Rarer options (labels, number format, axis, annotations such as a growth rate or a reference line, colours, dates) are in `reference/options.md`.
+Pick the type from the message the slide makes. Put the message in the slide title, not in the chart.
+
+## What makes the chart read well
+
+A chart shows only what the call asks for beyond its bars, so state these:
+
+- **Legend.** No legend is drawn unless `legend` is true. Ask for it whenever the chart has more than one series (and on a pie). Leave it out in a box narrower than about a quarter of the slide: a legend wider than its box sticks out.
+- **Numbers.** A bar chart of one series, side by side bars and a waterfall show one number above each bar without being asked. On a stacked chart the totals show above each stack; add `labels: {"values": true}` for the number in each segment. On a 100 % chart use `labels: {"values": true, "shows": ["share"]}`, or the segments show the raw values. On a pie use `labels: {"values": true}`, with `"shows": ["share"]` for percents.
+- **Units.** Put the currency and the unit in `format` (`{"prefix": "$", "after": "m"}`), never in a cell.
+- **A line beside bars.** A line series takes a pale shade of the deck's colours: give it its own in `colors` so it stands out.
+- **One highlight.** `colors` gives one series its own colour. Leave the others to the deck's theme.
+- **Names are text.** A category or a series named by a year is written `"2024"`, in quotes. Rarer options (labels, number format, axis, annotations such as a growth rate or a reference line, colours, dates) are in `reference/options.md`.
 
 ## The table
 
