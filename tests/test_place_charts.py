@@ -159,7 +159,13 @@ def test_place_writes_pictures(work, capsys):
         assert props.get("title") == chart_pic["tag"]
         assert props.get("descr") == chart_pic.get("description", "")  # byte for byte
     plot_pic, legend_pic = pics
-    assert legend_pic.find("p:nvPicPr/p:nvPr/p:custDataLst", NS) is None
+    legend_tags = legend_pic.find("p:nvPicPr/p:nvPr/p:custDataLst/p:tags", NS)
+    with zipfile.ZipFile(out) as z:
+        rels = etree.fromstring(z.read("ppt/slides/_rels/slide1.xml.rels"))
+        rel = [r for r in rels if r.get("Id") == legend_tags.get("{%s}id" % pc.NS_R)][0]
+        legend_list = etree.fromstring(z.read("ppt/" + rel.get("Target").replace("../", "")))
+        assert [(t.get("name"), t.get("val")) for t in legend_list.findall("p:tag", NS)] == [
+            ("SLIDESMITH_CHART", TAG_A + ":legend")]  # a region carries its tag, never the chart
     tags_el = plot_pic.find("p:nvPicPr/p:nvPr/p:custDataLst/p:tags", NS)
     rid = tags_el.get("{%s}id" % pc.NS_R)
     with zipfile.ZipFile(out) as z:
@@ -200,7 +206,7 @@ def test_in_place_and_idempotent(work, capsys):
     assert [s.name for s in Presentation(deck).slides[0].shapes] == first
     assert len(slide_xml(deck, 1).findall(".//p:pic", NS)) == 2
     with zipfile.ZipFile(deck) as z:
-        assert len([n for n in z.namelist() if n.startswith("ppt/tags/")]) == 2
+        assert len([n for n in z.namelist() if n.startswith("ppt/tags/")]) == 3
 
 
 def test_replaces_existing_tagged_pictures_when_box_returns(work):
@@ -215,7 +221,7 @@ def test_replaces_existing_tagged_pictures_when_box_returns(work):
     names = [s.name for s in Presentation(out).slides[0].shapes]
     assert names.count(TAG_A) == 1 and names.count(TAG_A + ":legend") == 1
     with zipfile.ZipFile(out) as z:
-        assert len([n for n in z.namelist() if n.startswith("ppt/tags/")]) == 2  # old tag part dropped
+        assert len([n for n in z.namelist() if n.startswith("ppt/tags/")]) == 3  # old tag part dropped
 
 
 def test_missing_box_reports_row(work, capsys):

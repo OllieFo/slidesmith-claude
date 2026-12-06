@@ -406,13 +406,16 @@ def _place_chart(prs, chart, pngs, boxes):
         props.set("name", pic["tag"])
         props.set("descr", pic.get("description") or "")
         props.set("title", pic["tag"])
+        # Every picture carries its tag; the plot picture carries the chart as well.
+        pairs = [(TAG_CHART, pic["tag"])]
         if pic is chart["pictures"][0]:
-            rid = _add_tags_part(slide.part, [(TAG_CHART, pic["tag"]), (TAG_DOC, pic["description"])])
-            nv_pr = el.find("{%s}nvPicPr/{%s}nvPr" % (NS_P, NS_P))
-            cust = nv_pr.makeelement("{%s}custDataLst" % NS_P, {})
-            tags = cust.makeelement("{%s}tags" % NS_P, {"{%s}id" % NS_R: rid})
-            cust.append(tags)
-            nv_pr.append(cust)
+            pairs.append((TAG_DOC, pic["description"]))
+        rid = _add_tags_part(slide.part, pairs)
+        nv_pr = el.find("{%s}nvPicPr/{%s}nvPr" % (NS_P, NS_P))
+        cust = nv_pr.makeelement("{%s}custDataLst" % NS_P, {})
+        tags = cust.makeelement("{%s}tags" % NS_P, {"{%s}id" % NS_R: rid})
+        cust.append(tags)
+        nv_pr.append(cust)
         new_elements.append(el)
     for offset, el in enumerate(new_elements):
         tree.remove(el)
