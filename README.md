@@ -20,6 +20,8 @@ The script lives in the skill's folder because a top-level `bin/` folder stops C
 
 ## Install
 
+The same steps, with a picture, are on https://useslidesmith.com/claude.
+
 You need two things in every Claude app: a SlideSmith account with a trial or a subscription (start one at https://useslidesmith.com), and this plugin, which brings the SlideSmith connector and the skill that tells Claude how to use it.
 
 ### Claude chat and the Claude desktop app
