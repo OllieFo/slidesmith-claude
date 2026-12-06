@@ -1,0 +1,55 @@
+---
+name: slidesmith-charts
+description: Put charts on slides in a PowerPoint (.pptx) file with SlideSmith. Use any time a chart, graph or plot goes on a slide in a PowerPoint file and the SlideSmith connector (the create_charts tool) is available, whether the person asks for a chart, a deck with figures, or a chart to be added to an existing deck. The charts come out as finished pictures that open in the SlideSmith editor.
+---
+
+This skill covers PowerPoint files for now. For a Google Slides deck, say so and do not use it.
+
+SlideSmith draws every chart on its server and this skill's script writes the pictures into the file. Never draw the chart yourself, never use a native chart or shapes for it, and never write alt text for these pictures by hand.
+
+## Steps
+
+1. Build the deck as usual. Where each chart goes, leave an empty rectangle with no text and give it the name `slidesmith:` followed by a ref, for example `slidesmith:revenue`. A ref has 1 to 64 letters, digits, underscores or hyphens and is unique in the deck. Size the rectangle as the chart should be, text and legend included.
+2. List the boxes. Run this and keep the JSON it prints:
+
+   `python3 ${CLAUDE_SKILL_DIR}/scripts/place_charts.py boxes DECK.pptx`
+
+   If the package python-pptx is missing, install it first with `python3 -m pip install python-pptx`.
+3. Choose the chart type for each message, then make ONE `create_charts` call for the whole deck. Pass `slide`, `theme` and `font` exactly as `boxes` printed them, set `host` to `powerpoint`, and give each chart its `ref`, `type`, `box` (from `boxes`), `table` and the few options it needs.
+4. Take the `bundle` address from the answer and run:
+
+   `python3 ${CLAUDE_SKILL_DIR}/scripts/place_charts.py place DECK.pptx --bundle ADDRESS --out DECK_charts.pptx`
+
+   Use `--out` to keep the original deck; leave it out to change the deck in place. The script prints one line of JSON per chart. Running it twice does not duplicate anything.
+5. Look at the slides as you do for any deck (render a thumbnail) and fix the layout around the charts. Do not move or resize the pictures: they belong together.
+
+## Choosing the type
+
+| Type | Use it for |
+| --- | --- |
+| `bar` | Compare categories, or a few series over time. Columns or bars, stacked by default, `layout: sideBySide` for side by side, `share: true` for 100 %, `lines` to draw some series as lines on the same chart. `orientation: right` gives horizontal bars. |
+| `waterfall` | A start, the steps that change it and the result. `roles` marks each category `start`, `total` or null. |
+| `mekko` | Two dimensions of share: column width is a size, the stack is the mix. `widths` gives the sizes, or `share: true`. |
+| `area` | A total over time and how its parts change. `share: true` for 100 %. |
+| `pie` | Parts of one whole with a handful of slices, also donuts. One value column, one row per slice. |
+| `scatter` | Two measures per item, or a third as bubble size. The header is `["", "X", "Y", "Group", "Size"]`. |
+| `boxdot` | The spread of values per group: box plots and dot plots. |
+
+Pick the type from the message the slide makes. Put the message in the slide title, not in the chart. Rarer options (labels, number format, axis, annotations such as a growth rate or a reference line, colours, dates) are in `reference/options.md`.
+
+## The table
+
+The table is a sheet. For every type except scatter, the first row is `["", "Category 1", "Category 2", ...]` and each later row is `["Series name", value, value, ...]`. A value is a number or null. Never put units or percent signs in a cell: put them in `format` (for example `{"percent": true}` or `{"prefix": "$", "decimals": 1}`). Use the numbers as the person gave them.
+
+## When something goes wrong
+
+- The `create_charts` tool is not available, not connected, or asks to sign in: tell the person to open the connectors of this plugin, connect SlideSmith and sign in with their SlideSmith account, then try again. Do not draw the charts another way unless they ask.
+- The answer says there is no active subscription: tell the person, give them the trial page named in the answer, and stop. Draw a chart another way only if they ask for it.
+- One chart is refused (`ok` is false with a message): fix that chart from the message and call `create_charts` again for that chart only, with its own box. The other charts were drawn; place the bundles one after the other. The reserved box of a refused chart stays in the deck.
+- A call is refused for the rate or the daily budget of charts: say so, with the wait time the answer gives.
+- `place` says the sandbox could not reach the address: the charts were NOT placed. Pass on what the message says to change (Cowork: Settings, Capabilities, Allowed websites; a Team or Enterprise plan: the owner adds the address in the organisation's Capabilities settings; Claude Code: approve the address when asked), then run the same `place` command again. A bundle lives one hour; when it has expired, call `create_charts` again.
+- `place` says a box is missing: name the rectangle `slidesmith:` and the ref, then run `place` again.
+
+## What to tell the person
+
+Say that the charts are SlideSmith charts: they look finished in any viewer, and open in the SlideSmith editor (PowerPoint add-in or Google Slides after an upload) to be edited. Do not describe how they are stored.

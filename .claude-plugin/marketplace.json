@@ -1,0 +1,12 @@
+{
+  "name": "slidesmith-plugins",
+  "description": "SlideSmith plugins for Claude",
+  "owner": { "name": "SlideSmith" },
+  "plugins": [
+    {
+      "name": "slidesmith",
+      "source": "./",
+      "description": "Charts in PowerPoint decks made with SlideSmith, from the SlideSmith connector."
+    }
+  ]
+}
