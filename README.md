@@ -4,6 +4,8 @@ A Claude plugin that puts SlideSmith charts in PowerPoint and Google Slides deck
 
 It covers PowerPoint files, through a script that writes the charts into the file, and Google Slides decks, through Claude's Google Slides connector (`skills/slidesmith-charts/reference/google-slides.md`).
 
+Where the connector cannot be used (on a company plan, only an Owner of the organisation can add one), the plugin still works: Claude leaves each chart in the deck as a placeholder that holds what was asked for, and SlideSmith draws it when the deck is opened (`skills/slidesmith-charts/reference/without-connector.md`).
+
 ## What is in the repository
 
 | Path | What it is |
@@ -13,6 +15,7 @@ It covers PowerPoint files, through a script that writes the charts into the fil
 | `.claude-plugin/marketplace.json` | Lets this repository be added as a marketplace |
 | `.mcp.json` | The connector: `https://api.useslidesmith.com/mcp` |
 | `skills/slidesmith-charts/SKILL.md` | When and how Claude uses SlideSmith for a chart |
+| `skills/slidesmith-charts/reference/` | The options of a chart, the steps for a Google Slides deck, and the steps without the connector |
 | `skills/slidesmith-charts/scripts/place_charts.py` | Lists the reserved boxes of a deck and writes the pictures into it |
 | `tests/` | The tests of the script |
 
@@ -20,16 +23,16 @@ The script lives in the skill's folder because a top-level `bin/` folder stops C
 
 ## Install
 
-The same steps, with a picture, are on https://useslidesmith.com/claude.
+The same steps, with what an Owner does on a company plan, are on https://useslidesmith.com/claude.
 
 You need two things in every Claude app: a SlideSmith account with a trial or a subscription (start one at https://useslidesmith.com), and this plugin, which brings the SlideSmith connector and the skill that tells Claude how to use it.
 
 ### Claude chat and the Claude desktop app
 
 1. Open Customize, then Plugins (in the desktop app, Plugins is also in the sidebar; on the web it is claude.ai/customize/plugins).
-2. Choose Add, then Add marketplace, and enter `OllieFo/slidesmith-claude`.
-3. Find SlideSmith in the list and install it.
-4. Open the plugin's page, go to its Connectors tab and connect SlideSmith. A SlideSmith page opens: sign in with your SlideSmith account and press Allow.
+2. Choose Add, then Add marketplace, and enter `OllieFo/slidesmith-claude`. You do not need a GitHub account.
+3. Find SlideSmith in the list of the new marketplace and press Add.
+4. Open the plugin's page, go to its Connectors tab and press Connect. A SlideSmith page opens: sign in with your SlideSmith account and press Allow. If Connect is greyed out, your plan is a company plan: an Owner of the organisation adds the connector first (Organization settings, Connectors, a custom connector with the address `https://api.useslidesmith.com/mcp`). Until then the plugin leaves the charts for SlideSmith to draw when you open the deck.
 5. Ask Claude for a deck or a chart. For example: "Make me a three-slide PowerPoint on our Q3 sales with a stacked bar chart of revenue by region."
 
 For a Google Slides deck, also connect Claude's Google Slides connector (Customize, Connectors). Claude then inserts the charts into your deck directly and nothing is downloaded.
@@ -40,7 +43,7 @@ If you would rather not install the plugin, you can add the connector alone: Cus
 
 ### Cowork
 
-1. Open Customize, then Plugins, choose Add marketplace and enter `OllieFo/slidesmith-claude`, then install SlideSmith.
+1. Open Customize, then Plugins, choose Add, then Add marketplace, and enter `OllieFo/slidesmith-claude`, then press Add on SlideSmith.
 2. Connect SlideSmith from the plugin's Connectors tab and sign in with your SlideSmith account.
 3. Allow the address the charts are downloaded from: on a personal plan, Settings, Capabilities, turn on Use the internet while making files, then Manage next to Allowed websites and add `api.useslidesmith.com` (or choose Any website). On a Team or Enterprise plan an owner adds it under Organization settings, Capabilities, Domain allowlist. Start a new session afterwards.
 
@@ -79,9 +82,13 @@ Claude sends SlideSmith the data and options of each chart it asks for. The pict
 ```
 python3 skills/slidesmith-charts/scripts/place_charts.py boxes DECK.pptx
 python3 skills/slidesmith-charts/scripts/place_charts.py place DECK.pptx --bundle ADDRESS --out OUT.pptx
+python3 skills/slidesmith-charts/scripts/place_charts.py pending DECK.pptx --charts CHARTS.json --out OUT.pptx
+python3 skills/slidesmith-charts/scripts/place_charts.py pending --charts CHARTS.json
 ```
 
 A reserved box is a shape named `slidesmith:` followed by a ref. The bundle address is the one the connector answers. It can also be a folder that holds `manifest.json` and the numbered PNG files. The script downloads only from `https://api.useslidesmith.com/` and from loopback addresses, and it never changes the deck when a step fails.
+
+`pending` is for a session without the connector. It downloads nothing: with a deck it writes a stand-in picture in each reserved box, holding the chart as it was asked for; without a deck it prints what to insert in a Google Slides deck. SlideSmith draws the chart when the deck is opened with it.
 
 ## Run the tests
 

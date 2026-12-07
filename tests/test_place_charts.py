@@ -371,6 +371,138 @@ def test_refused_chart_row(work, capsys):
     assert [s.name for s in Presentation(deck).slides[1].shapes] == ["slidesmith:mix"]
 
 
+# ---- pending: charts asked for and not drawn (no connector, no download) ----------------
+
+ASKED = [
+    {"ref": "revenue", "type": "bar", "legend": True, "box": {"x": 500000, "y": 900000, "w": 5000000, "h": 3000000},
+     "table": [["", "2024", "2025"], ["Nord", 12, 15.5], ["Süd", 8, 9]], "format": {"prefix": "€"}},
+    {"ref": "mix", "type": "pie", "box": {"x": 700000, "y": 800000, "w": 4000000, "h": 2500000},
+     "table": [["", "Share"], ["A", 60], ["B", 40]], "labels": {"values": True}},
+]
+UUID_TAG = re.compile(r"^slidesmith-chart-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+
+def asked_file(tmp, body=None):
+    path = str(tmp / "charts.json")
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(ASKED if body is None else body, handle, ensure_ascii=False)
+    return path
+
+
+def decode_png(data):
+    """(width, height, colour type, the palette indices row by row) of a palette PNG."""
+    assert data.startswith(pc.PNG_MAGIC)
+    at, chunks = 8, {}
+    while at < len(data):
+        length = struct.unpack(">I", data[at:at + 4])[0]
+        kind = data[at + 4:at + 8]
+        body = data[at + 8:at + 8 + length]
+        assert struct.unpack(">I", data[at + 8 + length:at + 12 + length])[0] == zlib.crc32(kind + body) & 0xFFFFFFFF
+        chunks[kind] = chunks.get(kind, b"") + body
+        at += 12 + length
+    width, height, depth, colour = struct.unpack(">IIBB", chunks[b"IHDR"][:10])
+    lines = zlib.decompress(chunks[b"IDAT"])
+    assert depth == 8 and len(lines) == (width + 1) * height
+    return width, height, colour, [lines[y * (width + 1) + 1:(y + 1) * (width + 1)] for y in range(height)]
+
+
+def test_standin_png_is_the_box_shape():
+    width, height, colour, rows = decode_png(pc.standin_png(6096000, 3429000))
+    assert (width, height, colour) == (640, 360, 3)
+    assert rows[180][365] > 1 and rows[20][20] == 0 and rows[0][0] == 1  # the glyph, the panel, the dashed edge
+    assert decode_png(pc.standin_png(952500, 476250))[:2] == (100, 50)
+    from PIL import Image
+    assert Image.open(__import__("io").BytesIO(pc.standin_png(3000000, 3000000))).size == (315, 315)
+
+
+def test_request_text_is_the_chart_without_ref_box_and_plot():
+    text = pc.request_text(ASKED[0], "comma")
+    assert text.startswith("ssr.") and "\n" not in text and "Süd" in text
+    body = json.loads(text[4:])
+    assert body == {"v": 1, "numbers": "comma", "chart": {k: v for k, v in ASKED[0].items() if k not in ("ref", "box")}}
+    assert "numbers" not in json.loads(pc.request_text(ASKED[1])[4:])
+
+
+def test_pending_writes_standins_into_the_deck(work, capsys):
+    deck, _, _, tmp = work
+    out = str(tmp / "out.pptx")
+    assert run(["pending", deck, "--charts", asked_file(tmp), "--out", out]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["pending"] is True and result["written"] is True
+    assert [(r["ref"], r["status"], r["slide"]) for r in result["charts"]] == [("revenue", "pending", 1), ("mix", "pending", 2)]
+    tags = [r["tag"] for r in result["charts"]]
+    assert all(UUID_TAG.match(t) for t in tags) and tags[0] != tags[1]
+    assert [s.name for s in Presentation(deck).slides[0].shapes] == ["Title", "slidesmith:revenue", "After"]  # input untouched
+
+    prs = Presentation(out)
+    s1, s2 = prs.slides
+    assert [s.name for s in s1.shapes] == ["Title", tags[0], "After"]  # where the box stood, the box gone
+    bar, pie = list(s1.shapes)[1], list(s2.shapes)[0]
+    assert (bar.left, bar.top, bar.width, bar.height) == (500000, 900000, 5000000, 3000000)
+    # a pie stands in the largest square centred in its box
+    assert (pie.left, pie.top, pie.width, pie.height) == (700000 + 750000, 800000, 2500000, 2500000)
+    assert decode_png(bar.image.blob)[:2] == (525, 315)
+
+    root = slide_xml(out, 1)
+    pic = root.find(".//p:pic", NS)
+    props = pic.find("p:nvPicPr/p:cNvPr", NS)
+    text = props.get("descr")
+    assert props.get("name") == tags[0] and props.get("title") == tags[0]
+    assert text == pc.request_text(ASKED[0]) and "plot" not in json.loads(text[4:])
+    rid = pic.find("p:nvPicPr/p:nvPr/p:custDataLst/p:tags", NS).get("{%s}id" % pc.NS_R)
+    with zipfile.ZipFile(out) as z:
+        assert z.testzip() is None
+        rels = etree.fromstring(z.read("ppt/slides/_rels/slide1.xml.rels"))
+        rel = [r for r in rels if r.get("Id") == rid][0]
+        tag_list = etree.fromstring(z.read("ppt/" + rel.get("Target").replace("../", "")))
+        assert [(t.get("name"), t.get("val")) for t in tag_list.findall("p:tag", NS)] == [
+            ("SLIDESMITH_CHART", tags[0]), ("SLIDESMITH_DOC", text)]
+
+
+def test_pending_missing_box_reports_row_and_keeps_the_others(work, capsys):
+    deck, _, _, tmp = work
+    body = {"numbers": "comma", "charts": [ASKED[0], dict(ASKED[1], ref="elsewhere")]}
+    assert run(["pending", deck, "--charts", asked_file(tmp, body)]) == pc.EXIT_PARTIAL
+    result = json.loads(capsys.readouterr().out)
+    assert [(r["ref"], r["ok"]) for r in result["charts"]] == [("revenue", True), ("elsewhere", False)]
+    assert "slidesmith:elsewhere" in result["charts"][1]["message"]
+    s1, s2 = Presentation(deck).slides
+    assert [s.name for s in s2.shapes] == ["slidesmith:mix"]
+    descr = slide_xml(deck, 1).find(".//p:pic/p:nvPicPr/p:cNvPr", NS).get("descr")
+    assert json.loads(descr[4:])["numbers"] == "comma"
+    # a second run finds no box for the chart already written and writes nothing twice
+    assert run(["pending", deck, "--charts", asked_file(tmp, [ASKED[0]])]) == pc.EXIT_PARTIAL
+    assert len(slide_xml(deck, 1).findall(".//p:pic", NS)) == 1
+
+
+def test_pending_without_a_deck_answers_what_to_put_in_google_slides(tmp_path, capsys):
+    assert run(["pending", "--charts", asked_file(tmp_path)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    bar, pie = [row["pictures"][0] for row in result["charts"]]
+    assert UUID_TAG.match(bar["tag"]) and bar["tag"] == result["charts"][0]["tag"]
+    assert (bar["xEmu"], bar["yEmu"], bar["widthEmu"], bar["heightEmu"]) == (500000, 900000, 5000000, 3000000)
+    assert bar["url"] == "https://api.useslidesmith.com/v1/agent/standin/5000000x3000000.png"
+    assert bar["altText"] == pc.request_text(ASKED[0])
+    assert (pie["xEmu"], pie["widthEmu"], pie["heightEmu"]) == (1450000, 2500000, 2500000)
+    assert pie["url"].endswith("/2500000x2500000.png")
+
+
+@pytest.mark.parametrize("body, said", [
+    ([], "1 to 32 charts"),
+    ([{"ref": "a b", "type": "bar"}], "ref must be"),
+    ([{"ref": "a", "type": "bar"}, {"ref": "a", "type": "pie"}], "more than one chart"),
+    ([{"ref": "a", "type": "donut"}], "type must be one of"),
+    ([{"ref": "a", "type": "bar", "title": "Revenue"}], "title is not an option"),
+    ([{"ref": "a", "type": "bar", "table": [["", "A"]]}], "header row and at least one more row"),
+    ({"numbers": "dot", "charts": [{"ref": "a", "type": "bar"}]}, "point"),
+    ([{"ref": "a", "type": "bar"}], "needs its box"),
+    ([{"ref": "a", "type": "bar", "box": {"x": 0, "y": 0, "w": 9000000, "h": 1000}}], "too small"),
+])
+def test_pending_refuses_what_it_can_check(tmp_path, capsys, body, said):
+    assert run(["pending", "--charts", asked_file(tmp_path, body)]) == pc.EXIT_INPUT
+    assert said in capsys.readouterr().err
+
+
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice is not installed")
 def test_libreoffice_opens_result(work):
     deck, bundle, _, tmp = work

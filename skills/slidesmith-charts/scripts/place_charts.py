@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write SlideSmith chart pictures into a PowerPoint (.pptx) file.
 
-Two commands:
+Three commands:
 
   boxes DECK.pptx
       Print JSON with the slide size, the theme colours, the body font and every
@@ -11,6 +11,14 @@ Two commands:
       Download the bundle that the SlideSmith connector answered (or read a local
       folder that holds manifest.json and N.png), write each chart's pictures where
       its reserved box stands, and remove the box.
+
+  pending [DECK.pptx] --charts FILE.json [--out OUT.pptx]
+      For when the SlideSmith connector cannot be called. FILE.json holds the charts
+      as they would be sent to create_charts. With a deck: write, where each reserved
+      box stands, a stand-in picture that carries what was asked; SlideSmith draws the
+      chart when the deck is opened with it. Without a deck (a Google Slides deck):
+      print, per chart, the tag, the stand-in picture's address and the alt text to set.
+      Nothing is downloaded and nothing is sent anywhere.
 
 The only dependency is python-pptx (which brings lxml). Everything else is the
 standard library.
@@ -28,6 +36,8 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+import zlib
 
 BOX_PREFIX = "slidesmith:"
 REF_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -49,6 +59,20 @@ RT_TAGS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/t
 CT_TAGS = "application/vnd.openxmlformats-officedocument.presentationml.tags+xml"
 TAG_CHART = "SLIDESMITH_CHART"
 TAG_DOC = "SLIDESMITH_DOC"
+
+TAG_PREFIX = "slidesmith-chart-"
+REQUEST_PREFIX = "ssr."
+STANDIN_ADDRESS = "https://%s/v1/agent/standin/%%dx%%d.png" % ALLOWED_HOST
+CHART_TYPES = ("bar", "waterfall", "mekko", "area", "pie", "scatter", "boxdot")
+CHART_KEYS = ("ref", "type", "box", "table", "orientation", "layout", "share", "lines", "roles", "widths",
+              "labels", "format", "legend", "axis", "dates", "fontSize", "colors", "annotations", "joins")
+MAX_CHARTS = 32
+MAX_CHARTS_FILE_BYTES = 4 * 1024 * 1024
+EMU_PER_PX = 9525
+# A stand-in's box side, in EMU, and the most one side may exceed the other: what the
+# address above draws.
+STANDIN_EMU = (9525 * 8, 100000000)
+STANDIN_ASPECT = 20
 
 EXIT_INPUT = 2
 EXIT_NETWORK = 3
@@ -374,10 +398,41 @@ def _drop_pic(slide, pic):
             pass
 
 
-def _place_chart(prs, chart, pngs, boxes):
-    """Place one chart. Returns its result row."""
+def _add_picture(slide, png, box, tag, description, document):
+    """Add one picture at `box` (x, y, w, h in EMU) with its tag as name and alt-text
+    title, its alt-text description, and a tags part: SLIDESMITH_CHART, and
+    SLIDESMITH_DOC when `document` is given (the plot picture). Returns its element."""
     from pptx.util import Emu
 
+    added = slide.shapes.add_picture(io.BytesIO(png), Emu(box[0]), Emu(box[1]), Emu(box[2]), Emu(box[3]))
+    el = added._element
+    props = _cnvpr(el)
+    props.set("name", tag)
+    props.set("descr", description)
+    props.set("title", tag)
+    pairs = [(TAG_CHART, tag)]
+    if document is not None:
+        pairs.append((TAG_DOC, document))
+    rid = _add_tags_part(slide.part, pairs)
+    nv_pr = el.find("{%s}nvPicPr/{%s}nvPr" % (NS_P, NS_P))
+    cust = nv_pr.makeelement("{%s}custDataLst" % NS_P, {})
+    tags = cust.makeelement("{%s}tags" % NS_P, {"{%s}id" % NS_R: rid})
+    cust.append(tags)
+    nv_pr.append(cust)
+    return el
+
+
+def _take_the_box_place(tree, box_el, new_elements):
+    """Move the new pictures to where the reserved box stands in the stack, then remove the box."""
+    anchor = list(tree).index(box_el)
+    for offset, el in enumerate(new_elements):
+        tree.remove(el)
+        tree.insert(anchor + offset, el)
+    tree.remove(box_el)
+
+
+def _place_chart(prs, chart, pngs, boxes):
+    """Place one chart. Returns its result row."""
     ref, tag = chart["ref"], chart["tag"]
     base = _base_tag(tag)
     box = boxes.get(ref)
@@ -396,32 +451,13 @@ def _place_chart(prs, chart, pngs, boxes):
         _drop_pic(slide, pic)
         replaced = True
     box_el = shape._element
-    anchor = list(tree).index(box_el)
     new_elements = []
     for pic in chart["pictures"]:
-        added = slide.shapes.add_picture(io.BytesIO(pngs[pic["n"]]), Emu(pic["xEmu"]), Emu(pic["yEmu"]),
-                                         Emu(pic["widthEmu"]), Emu(pic["heightEmu"]))
-        el = added._element
-        props = _cnvpr(el)
-        props.set("name", pic["tag"])
-        props.set("descr", pic.get("description") or "")
-        props.set("title", pic["tag"])
         # Every picture carries its tag; the plot picture carries the chart as well.
-        pairs = [(TAG_CHART, pic["tag"])]
-        if pic is chart["pictures"][0]:
-            pairs.append((TAG_DOC, pic["description"]))
-        rid = _add_tags_part(slide.part, pairs)
-        nv_pr = el.find("{%s}nvPicPr/{%s}nvPr" % (NS_P, NS_P))
-        cust = nv_pr.makeelement("{%s}custDataLst" % NS_P, {})
-        tags = cust.makeelement("{%s}tags" % NS_P, {"{%s}id" % NS_R: rid})
-        cust.append(tags)
-        nv_pr.append(cust)
-        new_elements.append(el)
-    for offset, el in enumerate(new_elements):
-        tree.remove(el)
-        tree.insert(anchor + offset, el)
-    # the box now sits after the new pictures; remove it with its place taken over
-    tree.remove(box_el)
+        document = pic["description"] if pic is chart["pictures"][0] else None
+        new_elements.append(_add_picture(slide, pngs[pic["n"]], (pic["xEmu"], pic["yEmu"], pic["widthEmu"], pic["heightEmu"]),
+                                         pic["tag"], pic.get("description") or "", document))
+    _take_the_box_place(tree, box_el, new_elements)
     return {"ref": ref, "ok": True, "status": "replaced" if replaced else "placed",
             "slide": number, "tag": tag, "pictures": len(new_elements)}
 
@@ -469,6 +505,168 @@ def _save_atomically(prs, target):
 
 
 # --------------------------------------------------------------------------------------
+# Charts asked for and not drawn: for when the connector cannot be called
+
+
+def standin_png(width_emu, height_emu):
+    """The stand-in picture for a box: a pale panel with a dashed edge and a small column
+    glyph, as a palette PNG in the box's proportions. It is what the address
+    STANDIN_ADDRESS serves; a .pptx gets it from here, with no download."""
+    scale = min(1.0, 640.0 * EMU_PER_PX / max(width_emu, height_emu))
+    width = max(8, int(round(width_emu / EMU_PER_PX * scale)))
+    height = max(8, int(round(height_emu / EMU_PER_PX * scale)))
+    rows = [bytearray(width) for _ in range(height)]
+    for x in range(width):
+        if x % 10 < 6:
+            rows[0][x] = rows[height - 1][x] = 1
+    for y in range(height):
+        if y % 10 < 6:
+            rows[y][0] = rows[y][width - 1] = 1
+    side = min(120, int(round(min(width, height) * 0.34)))
+    if side >= 12:
+        columns = ((0.45, 2), (0.7, 3), (0.55, 4), (1.0, 5))
+        unit = side / (len(columns) * 1.5 - 0.5)
+        line = max(1, int(round(side / 40.0)))
+        left = int(round((width - side) / 2.0))
+        top = int(round((height - side - line) / 2.0))
+        for i, (share, colour) in enumerate(columns):
+            x0 = left + int(round(i * unit * 1.5))
+            x1 = left + int(round(i * unit * 1.5 + unit))
+            for y in range(top + int(round(side * (1 - share))), top + side):
+                rows[y][x0:x1] = bytes([colour]) * (x1 - x0)
+        for y in range(top + side, top + side + line):
+            rows[y][left:left + side] = bytes([1]) * side
+    palette = bytes([0xF6, 0xF8, 0xFB, 0xAD, 0xC6, 0xE4, 0xCF, 0xDC, 0xEE, 0xAD, 0xC6, 0xE4, 0x86, 0xAA, 0xD6, 0x5B, 0x8A, 0xC2])
+
+    def chunk(kind, data):
+        body = kind + data
+        return len(data).to_bytes(4, "big") + body + (zlib.crc32(body) & 0xFFFFFFFF).to_bytes(4, "big")
+
+    head = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 3, 0, 0, 0])
+    lines = b"".join(b"\x00" + bytes(row) for row in rows)
+    return PNG_MAGIC + chunk(b"IHDR", head) + chunk(b"PLTE", palette) + chunk(b"IDAT", zlib.compress(lines, 9)) + chunk(b"IEND", b"")
+
+
+def request_text(chart, numbers=None):
+    """What the stand-in's alt text holds: "ssr." and the chart as it was asked for, with no
+    ref, no box and no plot. SlideSmith reads it when the deck is opened and draws the chart."""
+    body = {"v": 1, "chart": {key: value for key, value in chart.items() if key not in ("ref", "box")}}
+    if numbers is not None:
+        body["numbers"] = numbers
+    return REQUEST_PREFIX + json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+
+
+def _is_emu(value):
+    return type(value) in (int, float) and value == value and value > 0
+
+
+def read_asked(path):
+    """The charts file: a list of charts, or the body of a create_charts call
+    ({"charts": [...], "numbers": ...}; its other keys are not needed here).
+    Returns (charts, numbers). Checks what can be checked without the server."""
+    if not os.path.isfile(path):
+        raise Failure("The charts file '%s' does not exist." % path)
+    if os.path.getsize(path) > MAX_CHARTS_FILE_BYTES:
+        raise Failure("The charts file is larger than the %d MB this script accepts." % (MAX_CHARTS_FILE_BYTES // (1024 * 1024)))
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            body = json.load(handle)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise Failure("The charts file is not valid JSON (%s)." % exc)
+    numbers = None
+    if isinstance(body, dict):
+        numbers = body.get("numbers")
+        body = body.get("charts")
+    if numbers not in (None, "point", "comma"):
+        raise Failure('numbers must be "point" or "comma", the decimal mark.')
+    if not isinstance(body, list) or not 1 <= len(body) <= MAX_CHARTS:
+        raise Failure("The charts file holds a list of 1 to %d charts, or an object with that list under \"charts\"." % MAX_CHARTS)
+    seen = set()
+    for index, chart in enumerate(body):
+        where = "charts[%d]" % index
+        if not isinstance(chart, dict):
+            raise Failure("%s is not an object with a ref, a type and a table." % where)
+        ref = chart.get("ref")
+        if not isinstance(ref, str) or not REF_RE.match(ref):
+            raise Failure("%s.ref must be 1 to 64 letters, digits, underscores or hyphens." % where)
+        if ref in seen:
+            raise Failure("%s.ref '%s' is used by more than one chart." % (where, ref))
+        seen.add(ref)
+        if chart.get("type") not in CHART_TYPES:
+            raise Failure("%s.type must be one of %s." % (where, ", ".join(CHART_TYPES)))
+        for key in chart:
+            if key not in CHART_KEYS:
+                raise Failure("%s.%s is not an option of a chart. A chart takes: %s." % (where, key, ", ".join(CHART_KEYS)))
+        table = chart.get("table")
+        if table is not None and not (isinstance(table, list) and len(table) >= 2 and all(isinstance(row, list) and row for row in table)):
+            raise Failure("%s.table must be a header row and at least one more row, each a list." % where)
+    return body, numbers
+
+
+def _standin_box(chart, box):
+    """Where the stand-in stands: the chart's box, or for a pie the largest square centred
+    in it (a pie is drawn in a square). Whole EMU."""
+    x, y, w, h = (int(round(v)) for v in box)
+    if chart["type"] == "pie" and w != h:
+        side = min(w, h)
+        x, y, w, h = x + (w - side) // 2, y + (h - side) // 2, side, side
+    low, high = STANDIN_EMU
+    if not (low <= w <= high and low <= h <= high) or w > h * STANDIN_ASPECT or h > w * STANDIN_ASPECT:
+        raise Failure("The box of chart '%s' is %d by %d EMU: too small, too large or too thin for a chart." % (chart["ref"], w, h))
+    return x, y, w, h
+
+
+def cmd_pending(charts_path, deck_path, out_path):
+    asked, numbers = read_asked(charts_path)
+    if deck_path is None:
+        # A Google Slides deck: the assistant inserts the pictures itself, from these rows.
+        rows = []
+        for chart in asked:
+            box = chart.get("box")
+            if not (isinstance(box, dict) and all(_is_emu(box.get(k)) for k in ("w", "h")) and
+                    all(type(box.get(k)) in (int, float) for k in ("x", "y"))):
+                raise Failure("Chart '%s' needs its box { x, y, w, h } in EMU on the slide." % chart["ref"])
+            x, y, w, h = _standin_box(chart, (box["x"], box["y"], box["w"], box["h"]))
+            tag = TAG_PREFIX + str(uuid.uuid4())
+            rows.append({"ref": chart["ref"], "ok": True, "tag": tag,
+                         "pictures": [{"kind": "plot", "tag": tag, "xEmu": x, "yEmu": y, "widthEmu": w, "heightEmu": h,
+                                       "url": STANDIN_ADDRESS % (w, h), "altText": request_text(chart, numbers)}]})
+        return {"pending": True, "charts": rows}
+
+    _need_pptx()
+    from pptx import Presentation
+
+    prs = _open(Presentation, deck_path)
+    boxes = {}
+    for number, slide, shape, ref in _shapes_named_boxes(prs):
+        boxes.setdefault(ref, (number, slide, shape))
+    results, changed = [], False
+    for chart in asked:
+        ref = chart["ref"]
+        if ref not in boxes:
+            results.append({"ref": ref, "ok": False, "error": "no_box",
+                            "message": "No box named 'slidesmith:%s' stands in the deck. Add an empty rectangle with "
+                                       "that name where the chart goes, then run the command again." % ref})
+            continue
+        number, slide, shape = boxes[ref]
+        if None in (shape.left, shape.top, shape.width, shape.height):
+            results.append({"ref": ref, "ok": False, "error": "no_box",
+                            "message": "The box 'slidesmith:%s' has no position of its own; give it a size." % ref})
+            continue
+        box = _standin_box(chart, (shape.left, shape.top, shape.width, shape.height))
+        tag = TAG_PREFIX + str(uuid.uuid4())
+        text = request_text(chart, numbers)
+        el = _add_picture(slide, standin_png(box[2], box[3]), box, tag, text, text)
+        _take_the_box_place(slide.shapes._spTree, shape._element, [el])
+        changed = True
+        results.append({"ref": ref, "ok": True, "status": "pending", "slide": number, "tag": tag})
+    target = out_path or deck_path
+    if changed or (out_path and os.path.abspath(out_path) != os.path.abspath(deck_path)):
+        _save_atomically(prs, target)
+    return {"deck": target, "written": bool(changed), "pending": True, "charts": results}
+
+
+# --------------------------------------------------------------------------------------
 
 
 def main(argv=None):
@@ -480,11 +678,18 @@ def main(argv=None):
     p_place.add_argument("deck")
     p_place.add_argument("--bundle", required=True, help="the bundle address, or a local folder")
     p_place.add_argument("--out", help="write here instead of replacing the deck")
+    p_pending = sub.add_parser("pending", help="without the connector: leave each chart to be drawn by SlideSmith")
+    p_pending.add_argument("deck", nargs="?", help="the .pptx; leave out for a Google Slides deck")
+    p_pending.add_argument("--charts", required=True, help="a JSON file: the charts as create_charts takes them")
+    p_pending.add_argument("--out", help="write here instead of replacing the deck")
     args = parser.parse_args(argv)
     try:
         if args.command == "boxes":
             result = cmd_boxes(args.deck)
             code = 0
+        elif args.command == "pending":
+            result = cmd_pending(args.charts, args.deck, args.out)
+            code = 0 if all(row.get("ok") for row in result["charts"]) else EXIT_PARTIAL
         else:
             result = cmd_place(args.deck, args.bundle, args.out)
             code = 0 if all(row.get("ok") for row in result["charts"]) else EXIT_PARTIAL
