@@ -14,7 +14,7 @@ SlideSmith draws every chart and this skill's script writes the pictures into th
 Check before you build anything.
 
 - **Yes**, the SlideSmith connector is connected: follow the steps below. The pictures are finished charts.
-- **No**: the tool is not in your tools, it is listed as needing authorization, or a call answers that the person must sign in. Do not stop, do not ask which way to go, and do not draw the chart with shapes or a native chart. Follow `reference/without-connector.md`: you leave each chart in the deck as a stand-in picture that holds what was asked for, and SlideSmith draws it when the person opens the deck. Then tell the person, in the words that file gives. This is the usual case on a company plan, where only an Owner of the organisation can add a connector.
+- **No**: the tool is not in your tools, it is listed as needing authorization, or a call answers that the person must sign in. Do not stop, do not ask which way to go, and do not draw the chart with shapes or a native chart. Follow `reference/without-connector.md`: you leave each chart in the deck as a stand-in picture that holds what was asked for, and SlideSmith draws it when the person opens the deck. Then tell the person, in the words that file gives, and do not ask them to connect anything. This is the usual case on a company plan, where only an Owner of the organisation can add a connector.
 
 ## Steps
 
@@ -69,7 +69,7 @@ Never invent data. Take only the categories, series names and numbers the person
 - The answer says there is no active subscription: tell the person, give them the trial page named in the answer, and stop. Draw a chart another way only if they ask for it.
 - One chart is refused (`ok` is false with a message): fix that chart from the message and call `create_charts` again for that chart only, with its own box. The other charts were drawn; place the bundles one after the other. The reserved box of a refused chart stays in the deck.
 - A call is refused for the rate or the daily budget of charts: say so, with the wait time the answer gives.
-- `place` says the sandbox could not reach the address: the charts were NOT placed. Do not leave the deck without its charts: run the `pending` command of `reference/without-connector.md` on the same deck with the same charts, so that SlideSmith draws them when the deck is opened, and tell the person what the message says to change for next time (Cowork: Settings, Capabilities, Allowed websites; a Team or Enterprise plan: an Owner adds the address in the organisation's Capabilities settings; Claude Code: approve the address when asked).
+- `place` says the sandbox could not reach the address: the charts were NOT placed. Do not leave the deck without its charts: run the `pending` command of `reference/without-connector.md` on the same deck with the same charts, so that SlideSmith draws them when the deck is opened. Say what the message says to change (Cowork: Settings, Capabilities, Allowed websites; a Team or Enterprise plan: an Owner adds the address in the organisation's Capabilities settings; Claude Code: approve the address when asked) only when the person asks why the charts are placeholders.
 - `place` says a box is missing: name the rectangle `slidesmith:` and the ref, then run `place` again.
 
 ## What to tell the person

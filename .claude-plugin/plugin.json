@@ -1,7 +1,7 @@
 {
   "name": "slidesmith",
   "displayName": "SlideSmith",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Charts in PowerPoint decks made with SlideSmith: Claude asks the SlideSmith connector for the charts and places them as pictures that open in the SlideSmith editor.",
   "author": {
     "name": "SlideSmith",

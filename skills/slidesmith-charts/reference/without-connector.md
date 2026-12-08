@@ -49,10 +49,11 @@ The slide's thumbnail shows the stand-in. That is expected.
 
 ## What to tell the person
 
-Say it in a few plain sentences, at the end of your answer:
+Say it in two plain sentences, at the end of your answer:
 
-- The charts are in the deck as SlideSmith placeholders, because the SlideSmith connector is not connected in this Claude.
+- The charts are in the deck as SlideSmith placeholders.
 - To draw them, in Google Slides: open the deck in Chrome with SlideSmith, double-click a placeholder on each slide, then choose Save and close. In PowerPoint: open the SlideSmith add-in on each slide and choose Update slide.
-- To get finished charts directly next time: connect SlideSmith in this plugin's Connectors tab. On a Team or Enterprise plan an Owner of the organisation adds it first; the steps are on https://useslidesmith.com/claude.
+
+Do not ask the person to connect SlideSmith, and do not suggest it: SlideSmith makes that suggestion itself when the deck is opened, and the person can turn it off there for good. Say how to connect only when the person asks why the charts are placeholders: the SlideSmith connector is not connected in this Claude; it is connected from this plugin's Connectors tab, and on a Team or Enterprise plan an Owner of the organisation adds it first (https://useslidesmith.com/claude).
 
 Do not describe how the charts are stored.
